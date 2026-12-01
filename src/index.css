@@ -1,0 +1,216 @@
+@import url('/fonts/fonts.css');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  }
+
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    @apply bg-cream-200 text-ink font-sans;
+    margin: 0;
+    min-height: 100svh;
+  }
+
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: none;
+    background-image: var(--grain);
+    opacity: 0.035;
+    mix-blend-mode: multiply;
+  }
+
+  ::selection {
+    @apply bg-coral-200 text-ink;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply font-display font-normal text-ink;
+  }
+
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  :focus-visible {
+    outline: 2px solid #f47755;
+    outline-offset: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
+}
+
+@layer components {
+  .surface {
+    @apply rounded-3xl border border-line bg-paper shadow-card;
+  }
+
+  .surface-flat {
+    @apply rounded-3xl border border-line bg-paper;
+  }
+
+  .eyebrow {
+    @apply font-sans text-[10px] font-bold uppercase tracking-[0.22em] text-ink-muted;
+  }
+
+  .display-title {
+    @apply font-display leading-[0.98] tracking-[-0.02em] text-ink;
+  }
+
+  .hand-note {
+    @apply font-hand text-brown;
+  }
+
+  .press {
+    @apply transition-all duration-150 active:scale-[0.97];
+  }
+
+  .hide-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+
+  .hide-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .thin-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: #e0cbb0 transparent;
+  }
+
+  .thin-scrollbar::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .thin-scrollbar::-webkit-scrollbar-thumb {
+    background: #e0cbb0;
+    border-radius: 999px;
+  }
+
+  .paper-lines {
+    background-image: repeating-linear-gradient(
+      to bottom,
+      transparent,
+      transparent 35px,
+      rgba(117, 67, 45, 0.09) 35px,
+      rgba(117, 67, 45, 0.09) 36px
+    );
+  }
+
+  .dotted-rule {
+    background-image: linear-gradient(to right, #dcc7a8 45%, transparent 45%);
+    background-size: 10px 1px;
+    background-repeat: repeat-x;
+    height: 1px;
+  }
+
+  .tape {
+    @apply absolute h-6 w-20 rotate-[-4deg] bg-mango-100/80;
+    box-shadow: 0 2px 6px -4px rgba(117, 67, 45, 0.4);
+  }
+
+  .stamp {
+    @apply inline-flex items-center gap-1 rounded-full border border-dashed border-brown/40 px-3 py-1 font-sans text-[9px] font-bold uppercase tracking-[0.18em] text-brown/80;
+  }
+
+  .field-label {
+    @apply mb-1.5 block text-[11px] font-bold uppercase tracking-[0.14em] text-ink-muted;
+  }
+
+  .input-base {
+    @apply w-full rounded-2xl border border-line bg-paper px-4 py-3 text-sm text-ink shadow-sm outline-none transition placeholder:text-ink-faint focus:border-coral/60 focus:ring-4 focus:ring-coral/10;
+  }
+
+  .segmented {
+    @apply inline-flex items-center gap-1 rounded-full border border-line bg-paper/80 p-1;
+  }
+
+  .segmented-item {
+    @apply rounded-full px-3.5 py-1.5 text-xs font-semibold text-ink-muted transition-colors;
+  }
+
+  .segmented-item-active {
+    @apply bg-ink text-cream-50 shadow-soft;
+  }
+
+  .mobile-shell {
+    @apply relative mx-auto flex min-h-[100svh] w-full max-w-[480px] flex-col bg-cream-200;
+  }
+
+  .chat-bubble {
+    @apply relative rounded-2xl rounded-bl-md border border-line bg-paper px-4 py-3 shadow-soft;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  .safe-bottom {
+    padding-bottom: max(env(safe-area-inset-bottom), 0px);
+  }
+
+  .bg-grain {
+    background-image: var(--grain);
+  }
+
+  .mask-fade-r {
+    mask-image: linear-gradient(to right, black 82%, transparent);
+  }
+
+  .no-tap {
+    -webkit-touch-callout: none;
+  }
+}
+
+/* Recharts polish */
+.recharts-default-tooltip {
+  border-radius: 14px !important;
+  border: 1px solid #e8d8c0 !important;
+  box-shadow: 0 16px 40px -28px rgba(117, 67, 45, 0.45) !important;
+  background: #fffbf4 !important;
+  font-family: 'DM Sans', sans-serif !important;
+  font-size: 12px !important;
+}
+
+.recharts-cartesian-axis-tick-value {
+  font-family: 'DM Sans', sans-serif;
+  font-size: 11px;
+  fill: #6d7c72;
+}
+
+.recharts-tooltip-cursor {
+  fill: rgba(244, 119, 85, 0.06) !important;
+}
