@@ -1,0 +1,204 @@
+import math
+from typing import Optional
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select, func
+from uuid import UUID
+from app.models.order import Order, OrderStatus
+from app.models.offer import Offer, OfferStatus
+from app.models.craving import Cluster, ClusterMember, Craving
+from app.models.forecast import Forecast
+from app.ai.schemas import ForecastInput, ForecastOutput
+from datetime import datetime, timezone
+
+
+class BatchForecaster:
+    """Rule-based batch forecasting for sellers."""
+
+    DEFAULT_CONVERSION_RATE = 0.35
+    DEFAULT_WALKIN_BUFFER = 0.10
+    DEFAULT_CANCEL_RATE = 0.05
+
+    def __init__(self, db: AsyncSession):
+        self.db = db
+
+    async def get_forecast_inputs(self, offer_id: UUID) -> ForecastInput:
+        """Gather all inputs needed for forecasting."""
+        # Get offer
+        offer_result = await self.db.execute(select(Offer).where(Offer.id == offer_id))
+        offer = offer_result.scalar_one_or_none()
+
+        if not offer:
+            raise ValueError("Offer not found")
+
+        # Confirmed reservations
+        confirmed_result = await self.db.execute(
+            select(func.coalesce(func.sum(Order.quantity), 0))
+            .where(
+                Order.offer_id == offer_id,
+                Order.status.in_([OrderStatus.RESERVED, OrderStatus.CONFIRMED,
+                                 OrderStatus.PREPARING, OrderStatus.READY,
+                                 OrderStatus.OUT_FOR_DELIVERY, OrderStatus.FULFILLED])
+            )
+        )
+        confirmed = confirmed_result.scalar() or 0
+
+        # Pending: cluster members not yet reserved
+        pending = 0
+        if offer.cluster_id:
+            # Get cluster members
+            members_result = await self.db.execute(
+                select(Craving)
+                .join(ClusterMember, ClusterMember.craving_id == Craving.id)
+                .where(
+                    ClusterMember.cluster_id == offer.cluster_id,
+                    Craving.status.in_(["CLUSTERED", "OFFERS_RECEIVED"]),
+                )
+            )
+            members = members_result.scalars().all()
+
+            # Subtract already reserved
+            reserved_craving_ids = set()
+            orders_result = await self.db.execute(
+                select(Order.craving_id).where(Order.offer_id == offer_id)
+            )
+            for row in orders_result:
+                if row.craving_id:
+                    reserved_craving_ids.add(row.craving_id)
+
+            for member in members:
+                if member.id not in reserved_craving_ids:
+                    pending += member.portions or 1
+
+        # Get seller capacity
+        from app.models.seller import Seller
+        seller_result = await self.db.execute(select(Seller).where(Seller.id == offer.seller_id))
+        seller = seller_result.scalar_one_or_none()
+        capacity = seller.daily_capacity if seller else 100
+
+        return ForecastInput(
+            confirmed=confirmed,
+            pending=pending,
+            conversion_rate=self.DEFAULT_CONVERSION_RATE,
+            walkin_buffer=self.DEFAULT_WALKIN_BUFFER,
+            cancel_rate=self.DEFAULT_CANCEL_RATE,
+            capacity=capacity,
+        )
+
+    def calculate_forecast(self, inputs: ForecastInput) -> ForecastOutput:
+        """Calculate forecast using rule-based formula."""
+        confirmed = inputs.confirmed
+        pending = inputs.pending
+        conversion_rate = inputs.conversion_rate
+        walkin_buffer = inputs.walkin_buffer
+        cancel_rate = inputs.cancel_rate
+        capacity = inputs.capacity
+
+        # Estimated extra from pending interest
+        estimated_extra = int(pending * conversion_rate) + int(confirmed * walkin_buffer)
+
+        # Suggested preparation
+        suggested_prep = math.ceil((confirmed + estimated_extra) * (1 - cancel_rate))
+
+        # Cap at capacity
+        if suggested_prep > capacity:
+            suggested_prep = capacity
+
+        # Range
+        range_low = confirmed
+        range_high = min(capacity, math.ceil(suggested_prep * 1.25))
+
+        # Confidence
+        if confirmed == 0:
+            confidence = "LOW"
+        elif confirmed >= suggested_prep * 0.8:
+            confidence = "HIGH"
+        elif confirmed >= suggested_prep * 0.5:
+            confidence = "MEDIUM"
+        else:
+            confidence = "LOW"
+
+        # Explanation
+        if pending > 0:
+            explanation = (
+                f"{confirmed} portions are reserved, with approximately {estimated_extra} "
+                f"additional portions potentially converting from current interest "
+                f"(conversion rate: {conversion_rate:.0%}, walk-in buffer: {walkin_buffer:.0%}). "
+                f"Accounting for {cancel_rate:.0%} cancellation rate."
+            )
+        else:
+            explanation = (
+                f"{confirmed} portions are reserved. No pending interest in this cluster. "
+                f"Walk-in buffer of {walkin_buffer:.0%} applied."
+            )
+
+        return ForecastOutput(
+            confirmed=confirmed,
+            estimated_extra=estimated_extra,
+            suggested_quantity=suggested_prep,
+            range_low=range_low,
+            range_high=range_high,
+            confidence=confidence,
+            explanation=explanation,
+        )
+
+    async def create_or_update_forecast(self, offer_id: UUID) -> Forecast:
+        """Create or update forecast for an offer."""
+        inputs = await self.get_forecast_inputs(offer_id)
+        output = self.calculate_forecast(inputs)
+
+        # Check existing
+        existing_result = await self.db.execute(select(Forecast).where(Forecast.offer_id == offer_id))
+        forecast = existing_result.scalar_one_or_none()
+
+        if forecast:
+            forecast.confirmed = output.confirmed
+            forecast.pending = inputs.pending
+            forecast.estimated_extra = output.estimated_extra
+            forecast.suggested_quantity = output.suggested_quantity
+            forecast.range_low = output.range_low
+            forecast.range_high = output.range_high
+            forecast.confidence = output.confidence
+            forecast.inputs_json = {
+                "confirmed": inputs.confirmed,
+                "pending": inputs.pending,
+                "conversion_rate": inputs.conversion_rate,
+                "walkin_buffer": inputs.walkin_buffer,
+                "cancel_rate": inputs.cancel_rate,
+                "capacity": inputs.capacity,
+            }
+        else:
+            forecast = Forecast(
+                offer_id=offer_id,
+                seller_id=inputs.capacity,  # Will be overwritten
+                confirmed=output.confirmed,
+                pending=inputs.pending,
+                estimated_extra=output.estimated_extra,
+                suggested_quantity=output.suggested_quantity,
+                range_low=output.range_low,
+                range_high=output.range_high,
+                confidence=output.confidence,
+                inputs_json={
+                    "confirmed": inputs.confirmed,
+                    "pending": inputs.pending,
+                    "conversion_rate": inputs.conversion_rate,
+                    "walkin_buffer": inputs.walkin_buffer,
+                    "cancel_rate": inputs.cancel_rate,
+                    "capacity": inputs.capacity,
+                },
+            )
+            self.db.add(forecast)
+
+        await self.db.commit()
+        await self.db.refresh(forecast)
+        return forecast
+
+
+async def calculate_forecast(db: AsyncSession, offer_id: UUID) -> Forecast:
+    """Convenience function to calculate forecast."""
+    forecaster = BatchForecaster(db)
+    return await forecaster.create_or_update_forecast(offer_id)
+
+
+async def recalculate_forecast(db: AsyncSession, offer_id: UUID) -> Forecast:
+    """Recalculate forecast (same as calculate for now)."""
+    return await calculate_forecast(db, offer_id)
