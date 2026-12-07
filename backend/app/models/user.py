@@ -1,10 +1,19 @@
+"""User and Area models."""
+
+from __future__ import annotations
+
 import uuid
 from datetime import datetime, timezone
 from typing import List, Dict, Any
+
 from enum import Enum
-from sqlalchemy import String, Text, ForeignKey, Enum as SQLEnum, Index
+
+from sqlalchemy import (
+    String, Text, ForeignKey, Enum as SQLEnum, Integer, Boolean, Index
+)
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database.base import Base, UUIDMixin, TimestampMixin
 
 
@@ -36,7 +45,7 @@ class User(Base, UUIDMixin, TimestampMixin):
     consent_flags: Mapped[Dict[str, Any]] = mapped_column(JSONB, default=dict, nullable=False)
     is_active: Mapped[bool] = mapped_column(default=True, nullable=False)
 
-    # Relationships - use string annotations
+    # Relationships
     area: Mapped["Area"] = relationship("Area", back_populates="users")
     seller_profile: Mapped["Seller"] = relationship("Seller", back_populates="user", uselist=False)
     cravings: Mapped[List["Craving"]] = relationship("Craving", back_populates="customer")

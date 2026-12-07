@@ -7,6 +7,7 @@ from typing import List, Optional
 from datetime import datetime
 from app.core.dependencies import get_db, get_current_user, require_verified_seller
 from app.models.offer import FoodDrop, FoodDropStatus
+from app.models.user import Area, User
 from app.schemas.listing import (
     FoodDropCreate,
     FoodDropUpdate,

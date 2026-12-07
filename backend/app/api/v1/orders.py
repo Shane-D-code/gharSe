@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from app.core.dependencies import get_db, get_current_user, require_customer, require_verified_seller
 from app.models.order import Order, OrderEvent, OrderStatus, FulfilmentMethod
 from app.models.offer import Offer
-from app.models.food_drop import FoodDrop
+from app.models.offer import FoodDrop
 from app.models.user import User
 from app.schemas.order import (
     OrderCreate,

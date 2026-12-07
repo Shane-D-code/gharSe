@@ -9,6 +9,7 @@ from app.core.dependencies import get_db, get_current_user, require_customer, re
 from app.models.offer import Offer, OfferStatus, OfferKind
 from app.models.craving import Cluster
 from app.models.order import Order
+from app.models.user import User
 from app.schemas.offer import (
     OfferCreate,
     OfferUpdate,

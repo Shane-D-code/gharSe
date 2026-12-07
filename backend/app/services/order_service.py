@@ -5,7 +5,7 @@ from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from app.models.order import Order, OrderEvent, OrderStatus, FulfilmentMethod
 from app.models.offer import Offer, OfferStatus
-from app.models.food_drop import FoodDrop
+from app.models.offer import FoodDrop
 from app.models.user import User
 from app.schemas.order import OrderCreate
 from datetime import datetime, timezone

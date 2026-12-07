@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
+from typing import List
 from enum import Enum
 from sqlalchemy import String, Text, ForeignKey, Enum as SQLEnum, Integer, Numeric, Boolean, Index
 from sqlalchemy.dialects.postgresql import UUID, JSONB
@@ -31,17 +31,17 @@ class Offer(Base, UUIDMixin, TimestampMixin):
     seller_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sellers.id"), nullable=False, index=True
     )
-    cluster_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    cluster_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("clusters.id"), nullable=True, index=True
     )
-    craving_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    craving_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("cravings.id"), nullable=True, index=True
     )
     price_per_portion: Mapped[int] = mapped_column(Integer, nullable=False)
     portions_total: Mapped[int] = mapped_column(Integer, nullable=False)
     portions_reserved: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     prep_ready_at: Mapped[datetime] = mapped_column(nullable=False)
-    pickup_point: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    pickup_point: Mapped[str] = mapped_column(String(500), nullable=True)
     delivery_eligible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     ingredients: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
     allergens: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
@@ -58,14 +58,14 @@ class Offer(Base, UUIDMixin, TimestampMixin):
         default=OfferKind.DAILY,
         nullable=False,
     )
-    seller_note: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    seller_note: Mapped[str] = mapped_column(Text, nullable=True)
 
     # Relationships
     seller: Mapped["Seller"] = relationship("Seller", back_populates="offers")
-    cluster: Mapped[Optional["Cluster"]] = relationship("Cluster", back_populates="offers")
-    craving: Mapped[Optional["Craving"]] = relationship("Craving", back_populates="offers")
+    cluster: Mapped["Cluster"] = relationship("Cluster", back_populates="offers")
+    craving: Mapped["Craving"] = relationship("Craving", back_populates="offers")
     orders: Mapped[List["Order"]] = relationship("Order", back_populates="offer")
-    forecast: Mapped[Optional["Forecast"]] = relationship("Forecast", back_populates="offer", uselist=False)
+    forecast: Mapped["Forecast"] = relationship("Forecast", back_populates="offer", uselist=False)
 
     __table_args__ = (
         Index("ix_offers_seller_id", "seller_id"),
@@ -85,9 +85,9 @@ class Listing(Base, UUIDMixin, TimestampMixin):
         UUID(as_uuid=True), ForeignKey("dishes.id"), nullable=False, index=True
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=True)
     price: Mapped[int] = mapped_column(Integer, nullable=False)
-    photo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    photo_url: Mapped[str] = mapped_column(String(500), nullable=True)
     ingredients: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
     allergens: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
     daily_quantity: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
@@ -118,7 +118,7 @@ class FoodDrop(Base, UUIDMixin, TimestampMixin):
     seller_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sellers.id"), nullable=False, index=True
     )
-    listing_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    listing_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("listings.id"), nullable=True
     )
     batch_quantity: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -134,17 +134,17 @@ class FoodDrop(Base, UUIDMixin, TimestampMixin):
         nullable=False,
         index=True,
     )
-    description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    cuisine: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    photo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    description: Mapped[str] = mapped_column(Text, nullable=True)
+    cuisine: Mapped[str] = mapped_column(String(100), nullable=True)
+    photo_url: Mapped[str] = mapped_column(String(500), nullable=True)
     ingredients: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
     allergens: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
     delivery_eligible: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
-    pickup_point: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    pickup_point: Mapped[str] = mapped_column(String(500), nullable=True)
 
     # Relationships
     seller: Mapped["Seller"] = relationship("Seller", back_populates="food_drops")
-    listing: Mapped[Optional["Listing"]] = relationship("Listing")
+    listing: Mapped["Listing"] = relationship("Listing")
     orders: Mapped[List["Order"]] = relationship("Order", back_populates="food_drop")
 
     __table_args__ = (

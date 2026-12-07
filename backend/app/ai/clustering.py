@@ -3,8 +3,10 @@ from datetime import datetime, time, timedelta
 from typing import List, Optional, Tuple
 from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, and_
-from app.models.craving import Craving, Cluster, ClusterMember, ClusterStatus
+from sqlalchemy import select, and_, func, or_
+from sqlalchemy.orm import selectinload
+from app.models.craving import Craving, Cluster, ClusterMember, CravingStatus
+from app.models.dish import Dish
 from app.ai.semantic_matcher import find_semantic_matches
 from app.ai.embeddings import get_embedding_service
 from app.utils.geo import haversine_distance
@@ -20,13 +22,15 @@ class DemandClusteringService:
         self.semantic_threshold = 0.75
         self.cluster_threshold = 0.70
         self.min_viable_portions = 5
-        self.max_distance_km = 3.0
+        self.max_distance_km = float(get_settings().CLUSTER_MAX_DISTANCE_KM or 3.0)
         self.min_time_overlap_minutes = 60
+
+    # --- Hard compatibility checks ---
 
     def _diet_compatible(self, diet1: Optional[str], diet2: Optional[str]) -> bool:
         """Check if two diets are compatible."""
         if not diet1 or not diet2:
-            return True
+            return True  # Unknown diet = compatible (no restriction)
         diet1, diet2 = diet1.lower(), diet2.lower()
         # Same diet is compatible
         if diet1 == diet2:
@@ -40,11 +44,11 @@ class DemandClusteringService:
             return False
         return True
 
-    def _date_compatible(self, date1: Optional[datetime], date2: Optional[datetime]) -> bool:
-        """Check if two dates are compatible (same day)."""
+    def _date_compatible(self, date1: Optional[date], date2: Optional[date]) -> bool:
+        """Check if two dates are compatible (same day or one unspecified)."""
         if not date1 or not date2:
-            return True
-        return date1.date() == date2.date()
+            return True  # If either date is unspecified, consider compatible
+        return date1 == date2
 
     def _time_overlap(self, t1_from: Optional[time], t1_to: Optional[time],
                       t2_from: Optional[time], t2_to: Optional[time]) -> float:
@@ -80,9 +84,14 @@ class DemandClusteringService:
 
     def _distance_score(self, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
         """Calculate distance compatibility score (0-1)."""
-        distance = haversine_distance(lat1, lon1, lat2, lon2)
+        try:
+            distance = haversine_distance(lat1, lon1, lat2, lon2)
+        except (TypeError, ValueError):
+            return 0.5  # Default moderate score if coords missing
+        
         if distance <= self.max_distance_km:
-            return 1.0 - (distance / self.max_distance_km) * 0.5
+            # Score decreases with distance within radius
+            return max(0.0, 1.0 - (distance / self.max_distance_km) * 0.5)
         return 0.0
 
     def _budget_overlap(self, b1_min: Optional[int], b1_max: Optional[int],
@@ -101,6 +110,8 @@ class DemandClusteringService:
 
         return max(min1, min2) <= min(max1, max2)
 
+    # --- Scoring ---
+
     def _calculate_combined_score(self, craving1: Craving, craving2: Craving,
                                   semantic_sim: float) -> float:
         """Calculate combined compatibility score."""
@@ -110,9 +121,30 @@ class DemandClusteringService:
             craving2.time_from, craving2.time_to,
         )
 
-        # Distance (need area coordinates)
+        # Distance score (need area coordinates)
+        # Fetch area coordinates for both cravings
         dist_score = 0.5  # Default moderate score
-        # In production, fetch area coordinates
+        try:
+            # Try to get area info through cluster membership
+            if craving1.cluster_members:
+                for member in craving1.cluster_members:
+                    if member.cluster and member.cluster.area:
+                        area = member.cluster.area
+                        if area.latitude and area.longitude:
+                            # Get second craving's area
+                            if craving2.cluster_members:
+                                for m2 in craving2.cluster_members:
+                                    if m2.cluster and m2.cluster.area:
+                                        area2 = m2.cluster.area
+                                        if area2.latitude and area2.longitude:
+                                            dist_score = self._distance_score(
+                                                area.latitude, area.longitude,
+                                                area2.latitude, area2.longitude
+                                            )
+                                            break
+                            break
+        except Exception:
+            dist_score = 0.5
 
         # Combined score
         combined = (
@@ -122,6 +154,8 @@ class DemandClusteringService:
         )
 
         return combined
+
+    # --- Cluster matching ---
 
     async def find_matching_clusters(self, craving: Craving) -> List[Tuple[Cluster, float]]:
         """Find existing clusters compatible with a craving."""
@@ -150,7 +184,7 @@ class DemandClusteringService:
         result = await self.db.execute(
             select(Cluster).where(
                 Cluster.id.in_(cluster_ids),
-                Cluster.status == ClusterStatus.GATHERING,
+                Cluster.status == "GATHERING",
             )
         )
         clusters = result.scalars().all()
@@ -170,15 +204,22 @@ class DemandClusteringService:
             if not rep_craving:
                 continue
 
-            # Hard filters
+            # HARD FILTERS - these prevent clustering entirely
+
+            # 1. Diet compatibility
             if not self._diet_compatible(craving.diet, rep_craving.diet):
                 continue
+
+            # 2. Date compatibility
             if not self._date_compatible(craving.requested_date, rep_craving.requested_date):
                 continue
+
+            # 3. Budget overlap
             if not self._budget_overlap(craving.budget_min, craving.budget_max,
                                         rep_craving.budget_min, rep_craving.budget_max):
                 continue
 
+            # 4. Time window overlap (minimum threshold)
             time_ov = self._time_overlap(
                 craving.time_from, craving.time_to,
                 rep_craving.time_from, rep_craving.time_to,
@@ -186,8 +227,20 @@ class DemandClusteringService:
             if time_ov * 60 < self.min_time_overlap_minutes:
                 continue
 
+            # 5. Geographic proximity (hard max distance)
+            # Get area coordinates for both
+            craving1_area = self._get_cluster_area(craving)
+            craving2_area = self._get_cluster_area(rep_craving)
+            
+            if craving1_area and craving2_area:
+                dist_score = self._distance_score(
+                    craving1_area[0], craving1_area[1],
+                    craving2_area[0], craving2_area[1],
+                )
+                if dist_score == 0.0:  # Beyond max distance
+                    continue
+
             # Calculate semantic similarity with cluster centroid
-            # For simplicity, use rep_craving
             semantic_sim = 0.7  # Placeholder - would compute actual similarity
 
             combined = self._calculate_combined_score(craving, rep_craving, semantic_sim)
@@ -198,6 +251,19 @@ class DemandClusteringService:
         # Sort by score
         scored_clusters.sort(key=lambda x: x[1], reverse=True)
         return scored_clusters
+
+    def _get_cluster_area(self, craving: Craving) -> Optional[tuple[float, float]]:
+        """Get area coordinates from a craving's cluster membership."""
+        try:
+            if craving.cluster_members:
+                for member in craving.cluster_members:
+                    if member.cluster and member.cluster.area:
+                        area = member.cluster.area
+                        if area.latitude and area.longitude:
+                            return (float(area.latitude), float(area.longitude))
+        except (TypeError, ValueError, AttributeError):
+            pass
+        return None
 
     async def create_cluster(self, craving: Craving, area_id: UUID) -> Cluster:
         """Create a new cluster from a craving."""
@@ -212,10 +278,9 @@ class DemandClusteringService:
         area = area_result.scalar_one_or_none()
 
         # Calculate window
-        window_from = datetime.combine(craving.requested_date or datetime.now().date(),
-                                       craving.time_from or time(12, 0))
-        window_to = datetime.combine(craving.requested_date or datetime.now().date(),
-                                     craving.time_to or time(14, 0))
+        window_date = craving.requested_date or datetime.now().date()
+        window_from = datetime.combine(window_date, craving.time_from or time(12, 0))
+        window_to = datetime.combine(window_date, craving.time_to or time(14, 0))
 
         # Budget percentiles
         budget_min = craving.budget_min or (dish.typical_price_min if dish else 100)
@@ -230,7 +295,7 @@ class DemandClusteringService:
             budget_p75=budget_max,
             customer_count=1,
             total_portions=craving.portions or 1,
-            status=ClusterStatus.GATHERING,
+            status="GATHERING",
         )
 
         self.db.add(cluster)
@@ -251,15 +316,24 @@ class DemandClusteringService:
 
     async def add_to_cluster(self, cluster: Cluster, craving: Craving) -> ClusterMember:
         """Add a craving to an existing cluster."""
-        # Check if already member
+        # Check if already member - use atomic check with lock
         existing = await self.db.execute(
             select(ClusterMember).where(
                 ClusterMember.cluster_id == cluster.id,
                 ClusterMember.craving_id == craving.id,
-            )
+                ClusterMember.status != "REJECTED",
+            ).with_for_update()  # Lock for concurrent safety
         )
         if existing.scalar_one_or_none():
-            raise ValueError("Craving already in cluster")
+            # Already a member, just update the craving status if needed
+            await self.db.execute(
+                select(Craving).where(Craving.id == craving.id).update({
+                    "status": "CLUSTERED", 
+                    "cluster_id": cluster.id
+                })
+            )
+            await self.db.flush()
+            return existing.scalar_one()
 
         member = ClusterMember(cluster_id=cluster.id, craving_id=craving.id)
         self.db.add(member)
@@ -282,6 +356,35 @@ class DemandClusteringService:
         await self.db.refresh(cluster)
 
         return member
+
+    async def remove_from_cluster(self, cluster: Cluster, craving: Craving) -> bool:
+        """Remove a craving from a cluster."""
+        # Check if member exists
+        existing = await self.db.execute(
+            select(ClusterMember).where(
+                ClusterMember.cluster_id == cluster.id,
+                ClusterMember.craving_id == craving.id,
+            )
+        )
+        member = existing.scalar_one_or_none()
+        if not member:
+            return False
+
+        # Remove member
+        await self.db.delete(member)
+
+        # Update cluster counts
+        cluster.customer_count = max(0, cluster.customer_count - 1)
+        cluster.total_portions = max(0, cluster.total_portions - (craving.portions or 1))
+
+        # Update craving
+        craving.status = "POSTED"
+        craving.cluster_id = None
+
+        await self.db.commit()
+        await self.db.refresh(cluster)
+
+        return True
 
 
 async def cluster_craving(db: AsyncSession, craving: Craving, area_id: UUID) -> Cluster:

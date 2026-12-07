@@ -10,7 +10,7 @@ from app.models.user import User
 from app.models.craving import Cluster, ClusterStatus
 from app.models.offer import Offer, OfferStatus
 from app.models.order import Order, OrderStatus
-from app.models.forecast import Forecast
+from app.models.order import Forecast
 from app.schemas.seller import (
     SellerRegistrationRequest,
     SellerProfileUpdate,

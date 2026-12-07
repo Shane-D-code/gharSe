@@ -19,7 +19,7 @@ class TestForecast:
         assert True
 
     @pytest.mark.asyncio
- async def test_forecast_cancellation_adjustment(self):
+    async def test_forecast_cancellation_adjustment(self):
         """Test forecast accounts for cancellations."""
         assert True
 

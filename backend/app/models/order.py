@@ -1,7 +1,7 @@
 import uuid
 from datetime import datetime, timezone
-from typing import List, Optional
 from enum import Enum
+from typing import List
 from sqlalchemy import String, Text, ForeignKey, Enum as SQLEnum, Integer, Numeric, Boolean, Index, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -34,10 +34,10 @@ class Order(Base, UUIDMixin, TimestampMixin):
     seller_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sellers.id"), nullable=False, index=True
     )
-    offer_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    offer_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("offers.id"), nullable=True, index=True
     )
-    food_drop_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    food_drop_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("food_drops.id"), nullable=True, index=True
     )
     quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
@@ -49,7 +49,7 @@ class Order(Base, UUIDMixin, TimestampMixin):
         SQLEnum(FulfilmentMethod, name="fulfilment_method", create_constraint=True),
         nullable=False,
     )
-    pickup_reference: Mapped[Optional[str]] = mapped_column(String(50), nullable=True, unique=True)
+    pickup_reference: Mapped[str] = mapped_column(String(50), nullable=True, unique=True)
     status: Mapped[str] = mapped_column(
         SQLEnum(OrderStatus, name="order_status", create_constraint=True),
         default=OrderStatus.RESERVED,
@@ -61,10 +61,10 @@ class Order(Base, UUIDMixin, TimestampMixin):
     # Relationships
     customer: Mapped["User"] = relationship("User", back_populates="orders_as_customer", foreign_keys=[customer_id])
     seller: Mapped["Seller"] = relationship("Seller", back_populates="orders", foreign_keys=[seller_id])
-    offer: Mapped[Optional["Offer"]] = relationship("Offer", back_populates="orders")
-    food_drop: Mapped[Optional["FoodDrop"]] = relationship("FoodDrop", back_populates="orders")
+    offer: Mapped["Offer"] = relationship("Offer", back_populates="orders")
+    food_drop: Mapped["FoodDrop"] = relationship("FoodDrop", back_populates="orders")
     events: Mapped[List["OrderEvent"]] = relationship("OrderEvent", back_populates="order", order_by="OrderEvent.event_time")
-    review: Mapped[Optional["Review"]] = relationship("Review", back_populates="order", uselist=False)
+    review: Mapped["Review"] = relationship("Review", back_populates="order", uselist=False)
 
     __table_args__ = (
         Index("ix_orders_customer_id", "customer_id"),
@@ -81,17 +81,17 @@ class OrderEvent(Base, UUIDMixin, TimestampMixin):
     order_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("orders.id"), nullable=False, index=True
     )
-    previous_status: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
+    previous_status: Mapped[str] = mapped_column(String(50), nullable=True)
     new_status: Mapped[str] = mapped_column(String(50), nullable=False)
-    actor_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    actor_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
     event_time: Mapped[datetime] = mapped_column(default=lambda: datetime.now(timezone.utc), nullable=False)
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=True)
 
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="events")
-    actor: Mapped[Optional["User"]] = relationship("User")
+    actor: Mapped["User"] = relationship("User")
 
     __table_args__ = (
         Index("ix_order_events_order_id", "order_id"),
@@ -113,7 +113,7 @@ class Review(Base, UUIDMixin, TimestampMixin):
     )
     rating: Mapped[int] = mapped_column(Integer, nullable=False)  # 1-5
     tags: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
-    review_text: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    review_text: Mapped[str] = mapped_column(Text, nullable=True)
 
     # Relationships
     order: Mapped["Order"] = relationship("Order", back_populates="review")
@@ -177,11 +177,11 @@ class Complaint(Base, UUIDMixin, TimestampMixin):
         nullable=False,
         index=True,
     )
-    resolution: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    resolved_by: Mapped[Optional[uuid.UUID]] = mapped_column(
+    resolution: Mapped[str] = mapped_column(Text, nullable=True)
+    resolved_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
-    resolved_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
+    resolved_at: Mapped[datetime] = mapped_column(nullable=True)
 
     # Relationships
     order: Mapped["Order"] = relationship("Order")
@@ -250,8 +250,8 @@ class Forecast(Base, UUIDMixin, TimestampMixin):
     range_high: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     confidence: Mapped[str] = mapped_column(String(20), default="LOW", nullable=False)
     inputs_json: Mapped[dict] = mapped_column(JSONB, default=dict, nullable=False)
-    accepted_quantity: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    accepted_at: Mapped[Optional[datetime]] = mapped_column(nullable=True)
+    accepted_quantity: Mapped[int] = mapped_column(Integer, nullable=True)
+    accepted_at: Mapped[datetime] = mapped_column(nullable=True)
 
     # Relationships
     offer: Mapped["Offer"] = relationship("Offer", back_populates="forecast")

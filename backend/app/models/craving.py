@@ -1,3 +1,4 @@
+from __future__ import annotations
 import uuid
 from datetime import datetime, date, time, timezone
 from typing import Optional, List
@@ -34,23 +35,23 @@ class Craving(Base, UUIDMixin, TimestampMixin):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False, index=True
     )
     raw_text: Mapped[str] = mapped_column(Text, nullable=False)
-    dish_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+    dish_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("dishes.id"), nullable=True, index=True
     )
-    dish_text: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
-    cuisine: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    style: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
-    diet: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
-    budget_min: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    budget_max: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    portions: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    requested_date: Mapped[Optional[date]] = mapped_column(nullable=True, index=True)
-    time_from: Mapped[Optional[time]] = mapped_column(nullable=True)
-    time_to: Mapped[Optional[time]] = mapped_column(nullable=True)
-    fulfilment: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
-    notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    dish_text: Mapped[str] = mapped_column(String(255), nullable=True)
+    cuisine: Mapped[str] = mapped_column(String(100), nullable=True)
+    style: Mapped[str] = mapped_column(String(100), nullable=True)
+    diet: Mapped[str] = mapped_column(String(50), nullable=True)
+    budget_min: Mapped[int] = mapped_column(Integer, nullable=True)
+    budget_max: Mapped[int] = mapped_column(Integer, nullable=True)
+    portions: Mapped[int] = mapped_column(Integer, nullable=True)
+    requested_date: Mapped[date] = mapped_column(nullable=True, index=True)
+    time_from: Mapped[time] = mapped_column(nullable=True)
+    time_to: Mapped[time] = mapped_column(nullable=True)
+    fulfilment: Mapped[str] = mapped_column(String(20), nullable=True)
+    notes: Mapped[str] = mapped_column(Text, nullable=True)
     parse_confidence: Mapped[float] = mapped_column(Numeric(3, 2), default=0.0, nullable=False)
-    embedding: Mapped[Optional[List[float]]] = mapped_column(Vector(384), nullable=True)
+    embedding: Mapped[List[float]] = mapped_column(Vector(384), nullable=True)
     status: Mapped[str] = mapped_column(
         SQLEnum(CravingStatus, name="craving_status", create_constraint=True),
         default=CravingStatus.DRAFT,
@@ -60,7 +61,7 @@ class Craving(Base, UUIDMixin, TimestampMixin):
 
     # Relationships
     customer: Mapped["User"] = relationship("User", back_populates="cravings")
-    dish: Mapped[Optional["Dish"]] = relationship("Dish", back_populates="cravings")
+    dish: Mapped["Dish"] = relationship("Dish", back_populates="cravings")
     cluster_members: Mapped[List["ClusterMember"]] = relationship("ClusterMember", back_populates="craving")
     offers: Mapped[List["Offer"]] = relationship("Offer", back_populates="craving")
 
@@ -90,8 +91,8 @@ class Cluster(Base, UUIDMixin, TimestampMixin):
     )
     window_from: Mapped[datetime] = mapped_column(nullable=False, index=True)
     window_to: Mapped[datetime] = mapped_column(nullable=False)
-    budget_p25: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    budget_p75: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    budget_p25: Mapped[int] = mapped_column(Integer, nullable=True)
+    budget_p75: Mapped[int] = mapped_column(Integer, nullable=True)
     customer_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total_portions: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     status: Mapped[str] = mapped_column(

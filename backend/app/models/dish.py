@@ -1,10 +1,15 @@
-import uuid
-from datetime import datetime, timezone
-from typing import List, Optional
+"""Dish models."""
+
+from __future__ import annotations
+
+from typing import List
+
 from enum import Enum
+
 from sqlalchemy import String, Text, Enum as SQLEnum, Integer, Index
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database.base import Base, UUIDMixin, TimestampMixin
 
 
@@ -19,7 +24,9 @@ class DishDiet(str, Enum):
 class Dish(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "dishes"
 
-    canonical_name: Mapped[str] = mapped_column(String(255), unique=True, nullable=False, index=True)
+    canonical_name: Mapped[str] = mapped_column(
+        String(255), unique=True, nullable=False, index=True
+    )
     aliases: Mapped[List[str]] = mapped_column(JSONB, default=list, nullable=False)
     cuisine: Mapped[str] = mapped_column(String(100), nullable=False, index=True)
     diet: Mapped[str] = mapped_column(
@@ -27,8 +34,8 @@ class Dish(Base, UUIDMixin, TimestampMixin):
         default=DishDiet.VEG,
         nullable=False,
     )
-    typical_price_min: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
-    typical_price_max: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    typical_price_min: Mapped[int] = mapped_column(Integer, nullable=True)
+    typical_price_max: Mapped[int] = mapped_column(Integer, nullable=True)
 
     # Relationships
     cravings: Mapped[List["Craving"]] = relationship("Craving", back_populates="dish")

@@ -5,11 +5,11 @@ from sqlalchemy.orm import selectinload
 from uuid import UUID
 from typing import List, Optional
 from datetime import datetime
-from app.core.dependencies import get_db, get_current_user, require_customer, require_seller
+from app.core.dependencies import get_db, get_current_user, require_customer, require_seller, require_verified_seller
 from app.models.craving import Cluster, ClusterMember, ClusterStatus
 from app.models.craving import Craving
 from app.models.dish import Dish
-from app.models.user import Area
+from app.models.user import Area, User
 from app.models.offer import Offer, OfferStatus
 from app.schemas.cluster import (
     ClusterResponse,

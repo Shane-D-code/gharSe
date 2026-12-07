@@ -8,7 +8,7 @@ from datetime import date
 from app.core.dependencies import get_db, get_current_user, require_customer
 from app.models.craving import Craving, CravingStatus
 from app.models.dish import Dish
-from app.models.user import Area
+from app.models.user import Area, User
 from app.schemas.craving import (
     CravingParseRequest,
     CravingParseResponse,
@@ -19,7 +19,7 @@ from app.schemas.craving import (
 )
 from app.schemas.common import PaginationParams, PaginatedResponse
 from app.services.craving_service import parse_craving, create_craving_from_parsed
-from app.services.matching_service import find_matching_clusters
+from app.services.matching_service import find_matching_clusters_for_seller as find_matching_clusters
 
 router = APIRouter()
 

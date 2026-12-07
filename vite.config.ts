@@ -1,7 +1,11 @@
 import react from '@vitejs/plugin-react'
+import { TanStackQueryDevtools } from '@tanstack/react-query-devtools'
 import { defineConfig } from 'vite'
 
-// https://vite.dev/config/
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), TanStackQueryDevtools()],
+  envPrefix: 'VITE_',
+  server: {
+    port: 5173,
+  },
 })

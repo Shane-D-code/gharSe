@@ -1,10 +1,19 @@
+"""Seller and SellerDocument models."""
+
+from __future__ import annotations
+
 import uuid
 from datetime import datetime, timezone
 from typing import List, Dict, Any
+
 from enum import Enum
-from sqlalchemy import String, Text, ForeignKey, Enum as SQLEnum, Numeric, Integer, Boolean, Index
+
+from sqlalchemy import (
+    String, Text, ForeignKey, Enum as SQLEnum, Integer, Boolean, Numeric, Index
+)
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database.base import Base, UUIDMixin, TimestampMixin
 
 
@@ -63,7 +72,7 @@ class SellerDocument(Base, UUIDMixin, TimestampMixin):
     seller_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("sellers.id"), nullable=False, index=True
     )
-    document_type: Mapped[str] = mapped_column(String(100), nullable=False)  # FSSAI, PAN, ADDRESS_PROOF, etc.
+    document_type: Mapped[str] = mapped_column(String(100), nullable=False)
     storage_path: Mapped[str] = mapped_column(String(500), nullable=False)
     review_status: Mapped[str] = mapped_column(
         SQLEnum(SellerVerificationStatus, name="doc_review_status", create_constraint=True),

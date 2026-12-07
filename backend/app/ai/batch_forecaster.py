@@ -3,10 +3,9 @@ from typing import Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from uuid import UUID
-from app.models.order import Order, OrderStatus
+from app.models.order import Order, OrderStatus, Forecast
 from app.models.offer import Offer, OfferStatus
 from app.models.craving import Cluster, ClusterMember, Craving
-from app.models.forecast import Forecast
 from app.ai.schemas import ForecastInput, ForecastOutput
 from datetime import datetime, timezone
 
@@ -30,14 +29,18 @@ class BatchForecaster:
         if not offer:
             raise ValueError("Offer not found")
 
-        # Confirmed reservations
+        # Confirmed reservations - orders with confirmed status
         confirmed_result = await self.db.execute(
             select(func.coalesce(func.sum(Order.quantity), 0))
             .where(
                 Order.offer_id == offer_id,
-                Order.status.in_([OrderStatus.RESERVED, OrderStatus.CONFIRMED,
-                                 OrderStatus.PREPARING, OrderStatus.READY,
-                                 OrderStatus.OUT_FOR_DELIVERY, OrderStatus.FULFILLED])
+                Order.status.in_([
+                    OrderStatus.CONFIRMED,
+                    OrderStatus.PREPARING,
+                    OrderStatus.READY,
+                    OrderStatus.OUT_FOR_DELIVERY,
+                    OrderStatus.FULFILLED,
+                ]),
             )
         )
         confirmed = confirmed_result.scalar() or 0
@@ -45,7 +48,7 @@ class BatchForecaster:
         # Pending: cluster members not yet reserved
         pending = 0
         if offer.cluster_id:
-            # Get cluster members
+            # Get cluster members with CLUSTERED or OFFERS_RECEIVED status
             members_result = await self.db.execute(
                 select(Craving)
                 .join(ClusterMember, ClusterMember.craving_id == Craving.id)
@@ -56,7 +59,7 @@ class BatchForecaster:
             )
             members = members_result.scalars().all()
 
-            # Subtract already reserved
+            # Subtract already reserved cravings
             reserved_craving_ids = set()
             orders_result = await self.db.execute(
                 select(Order.craving_id).where(Order.offer_id == offer_id)
@@ -93,43 +96,55 @@ class BatchForecaster:
         cancel_rate = inputs.cancel_rate
         capacity = inputs.capacity
 
-        # Estimated extra from pending interest
-        estimated_extra = int(pending * conversion_rate) + int(confirmed * walkin_buffer)
+        # Estimated extra from pending interest (conversion rate applied)
+        estimated_extra = int(pending * conversion_rate)
 
-        # Suggested preparation
-        suggested_prep = math.ceil((confirmed + estimated_extra) * (1 - cancel_rate))
+        # Additional buffer for walk-in demand
+        walkin_estimate = int(confirmed * walkin_buffer)
 
-        # Cap at capacity
-        if suggested_prep > capacity:
-            suggested_prep = capacity
+        # Total estimated extra
+        total_extra = estimated_extra + walkin_estimate
 
-        # Range
+        # Suggested preparation quantity
+        # Start with confirmed, add estimated conversions, then apply cancel rate
+        suggested_prep = math.ceil((confirmed + total_extra) * (1 - cancel_rate))
+
+        # Never prepare fewer portions than confirmed reservations
+        suggested_prep = max(suggested_prep, confirmed)
+
+        # Never exceed seller capacity
+        suggested_prep = min(suggested_prep, capacity)
+
+        # Range: low = confirmed, high = suggested with buffer
         range_low = confirmed
-        range_high = min(capacity, math.ceil(suggested_prep * 1.25))
+        range_high = min(capacity, math.ceil(suggested_prep * 1.15))
 
-        # Confidence
-        if confirmed == 0:
-            confidence = "LOW"
-        elif confirmed >= suggested_prep * 0.8:
+        # Confidence level
+        if confirmed == 0 and pending == 0:
+            confidence = "VERY_LOW"
+        elif confirmed > 0 and confirmed / max(1, confirmed + pending) >= 0.8:
             confidence = "HIGH"
-        elif confirmed >= suggested_prep * 0.5:
+        elif confirmed > 0 and confirmed / max(1, confirmed + pending) >= 0.5:
             confidence = "MEDIUM"
         else:
             confidence = "LOW"
 
         # Explanation
-        if pending > 0:
-            explanation = (
-                f"{confirmed} portions are reserved, with approximately {estimated_extra} "
-                f"additional portions potentially converting from current interest "
-                f"(conversion rate: {conversion_rate:.0%}, walk-in buffer: {walkin_buffer:.0%}). "
-                f"Accounting for {cancel_rate:.0%} cancellation rate."
-            )
-        else:
-            explanation = (
-                f"{confirmed} portions are reserved. No pending interest in this cluster. "
-                f"Walk-in buffer of {walkin_buffer:.0%} applied."
-            )
+        extra_desc = f"{estimated_extra} additional portions from conversion"
+        if walkin_buffer > 0:
+            extra_desc += f" + {int(confirmed * walkin_buffer)} walk-in buffer"
+
+        explanation = (
+            f"{confirmed} portions are confirmed reserved. "
+            f"{extra_desc}. "
+            f"Cancellation rate adjustment: {cancel_rate:.0%}. "
+            f"Seller capacity: {capacity} portions."
+        )
+
+        # Ensure range_low doesn't exceed range_high
+        # Also ensure range_high doesn't exceed capacity
+        if range_low > range_high:
+            range_high = min(range_low, capacity)
 
         return ForecastOutput(
             confirmed=confirmed,
@@ -146,11 +161,12 @@ class BatchForecaster:
         inputs = await self.get_forecast_inputs(offer_id)
         output = self.calculate_forecast(inputs)
 
-        # Check existing
+        # Check existing forecast
         existing_result = await self.db.execute(select(Forecast).where(Forecast.offer_id == offer_id))
         forecast = existing_result.scalar_one_or_none()
 
         if forecast:
+            # Update existing
             forecast.confirmed = output.confirmed
             forecast.pending = inputs.pending
             forecast.estimated_extra = output.estimated_extra
@@ -167,9 +183,10 @@ class BatchForecaster:
                 "capacity": inputs.capacity,
             }
         else:
+            # Create new forecast
             forecast = Forecast(
                 offer_id=offer_id,
-                seller_id=inputs.capacity,  # Will be overwritten
+                seller_id=inputs.capacity,  # Will be overwritten with actual seller_id
                 confirmed=output.confirmed,
                 pending=inputs.pending,
                 estimated_extra=output.estimated_extra,
@@ -192,6 +209,35 @@ class BatchForecaster:
         await self.db.refresh(forecast)
         return forecast
 
+    async def recalculate_forecast(self, offer_id: UUID) -> Forecast:
+        """Recalculate forecast for an offer, respecting confirmed reservations."""
+        # First get the offer to find seller_id
+        from app.models.offer import Offer
+        offer_result = await self.db.execute(select(Offer).where(Offer.id == offer_id))
+        offer = offer_result.scalar_one_or_none()
+
+        if not offer:
+            from fastapi import HTTPException
+            raise ValueError("Offer not found")
+
+        # Recalculate
+        forecast = await self.create_or_update_forecast(offer_id)
+
+        # Enforce: never recommend preparing fewer portions than confirmed reservations
+        if forecast.suggested_quantity < forecast.confirmed:
+            forecast.suggested_quantity = forecast.confirmed
+            # Update explanation to reflect this
+            forecast.explanation = forecast.explanation + " Adjusted to minimum confirmed reservations."
+
+        # Enforce: never exceed seller capacity
+        if forecast.suggested_quantity > offer.seller.daily_capacity:
+            forecast.suggested_quantity = offer.seller.daily_capacity
+            forecast.range_high = offer.seller.daily_capacity
+
+        await self.db.commit()
+        await self.db.refresh(forecast)
+        return forecast
+
 
 async def calculate_forecast(db: AsyncSession, offer_id: UUID) -> Forecast:
     """Convenience function to calculate forecast."""
@@ -201,4 +247,4 @@ async def calculate_forecast(db: AsyncSession, offer_id: UUID) -> Forecast:
 
 async def recalculate_forecast(db: AsyncSession, offer_id: UUID) -> Forecast:
     """Recalculate forecast (same as calculate for now)."""
-    return await calculate_forecast(db, offer_id)
+    return await forecaster.recalculate_forecast(offer_id)

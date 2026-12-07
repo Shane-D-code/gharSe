@@ -10,6 +10,12 @@ from app.ai.clustering import cluster_craving
 from app.schemas.craving import CravingCreate
 
 
+async def parse_craving_text(raw_text: str, timezone: str = "Asia/Kolkata") -> dict:
+    """Parse raw craving text into structured data."""
+    parsed = await parse_craving(raw_text, timezone)
+    return parsed.model_dump()
+
+
 async def create_craving_from_parsed(db: AsyncSession, customer_id: UUID, request: CravingCreate) -> Craving:
     """Create a craving from parsed/confirmed data."""
     # Resolve dish if dish_id not provided
@@ -42,7 +48,7 @@ async def create_craving_from_parsed(db: AsyncSession, customer_id: UUID, reques
     db.add(craving)
     await db.flush()
 
-    # Generate embedding
+    # Generate embedding if we have dish info
     if dish_id:
         dish_result = await db.execute(select(Dish).where(Dish.id == dish_id))
         dish = dish_result.scalar_one_or_none()
@@ -54,13 +60,11 @@ async def create_craving_from_parsed(db: AsyncSession, customer_id: UUID, reques
             )
             craving.embedding = embedding
 
-    # Determine area
-    area_id = None
+    # Determine area from user profile
     from app.models.user import User
     user_result = await db.execute(select(User).where(User.id == customer_id))
     user = user_result.scalar_one_or_none()
-    if user and user.area_id:
-        area_id = user.area_id
+    area_id = user.area_id if user else None
 
     # Cluster the craving
     cluster = await cluster_craving(db, craving, area_id)

@@ -1,3 +1,4 @@
+from typing import List
 from fastapi import APIRouter, Depends
 from app.core.dependencies import get_current_user
 from app.core.config import get_settings

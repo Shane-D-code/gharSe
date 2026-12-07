@@ -7,7 +7,7 @@ Create Date: 2024-01-01 00:00:00.000000
 """
 from alembic import op
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import UUID, JSONB, VECTOR
+from sqlalchemy.dialects.postgresql import UUID, JSONB
 from pgvector.sqlalchemy import Vector
 
 # revision identifiers, used by Alembic.
@@ -18,25 +18,12 @@ depends_on = None
 
 
 def upgrade() -> None:
-    # Enable pgvector extension
+    # Enable pgvector extension (will skip if already exists)
     op.execute('CREATE EXTENSION IF NOT EXISTS vector')
 
-    # Create custom types
-    op.execute("CREATE TYPE user_role AS ENUM ('CUSTOMER', 'SELLER', 'ADMIN')")
-    op.execute("CREATE TYPE seller_verification_status AS ENUM ('PENDING', 'APPROVED', 'REJECTED', 'SUSPENDED', 'EXPIRED')")
-    op.execute("CREATE TYPE craving_status AS ENUM ('DRAFT', 'POSTED', 'CLUSTERED', 'OFFERS_RECEIVED', 'RESERVED', 'FULFILLED', 'CANCELLED', 'EXPIRED', 'UNMATCHED')")
-    op.execute("CREATE TYPE cluster_status AS ENUM ('GATHERING', 'READY', 'CLOSED')")
-    op.execute("CREATE TYPE fulfilment_type AS ENUM ('delivery', 'pickup', 'both')")
-    op.execute("CREATE TYPE dish_diet AS ENUM ('veg', 'non-veg', 'vegan', 'jain', 'gluten-free')")
-    op.execute("CREATE TYPE offer_status AS ENUM ('SUBMITTED', 'OPEN', 'ACCEPTED', 'BATCH_CONFIRMED', 'FULFILLED', 'WITHDRAWN', 'EXPIRED', 'REJECTED', 'CANCELLED')")
-    op.execute("CREATE TYPE offer_kind AS ENUM ('daily', 'drop')")
-    op.execute("CREATE TYPE food_drop_status AS ENUM ('DRAFT', 'ACTIVE', 'SOLD_OUT', 'EXPIRED', 'CANCELLED')")
-    op.execute("CREATE TYPE order_status AS ENUM ('RESERVED', 'CONFIRMED', 'PREPARING', 'READY', 'OUT_FOR_DELIVERY', 'READY_FOR_PICKUP', 'FULFILLED', 'CANCELLED', 'REFUNDED')")
-    op.execute("CREATE TYPE fulfilment_method AS ENUM ('delivery', 'pickup')")
-    op.execute("CREATE TYPE complaint_type AS ENUM ('FOOD_QUALITY', 'HYGIENE', 'MISSING_ITEMS', 'LATE_FULFILMENT', 'SELLER_CANCELLATION', 'OTHER')")
-    op.execute("CREATE TYPE complaint_severity AS ENUM ('LOW', 'MEDIUM', 'HIGH', 'CRITICAL')")
-    op.execute("CREATE TYPE complaint_status AS ENUM ('OPEN', 'IN_REVIEW', 'RESOLVED', 'REJECTED')")
-    op.execute("CREATE TYPE notification_type AS ENUM ('CRAVING_MATCHED', 'CRAVING_JOINED', 'OFFER_RECEIVED', 'OFFER_SUBMITTED', 'RESERVATION_CONFIRMED', 'BATCH_CONFIRMED', 'BATCH_CANCELLED', 'ORDER_PREPARING', 'ORDER_READY', 'ORDER_FULFILLED', 'COMPLAINT_UPDATE')")
+    # Note: Custom enum types (user_role, seller_verification_status, etc.)
+    # are expected to already exist in the database. Tables reference them
+    # via SQLEnum with create_constraint=False.
 
     # areas table
     op.create_table(
@@ -404,22 +391,21 @@ def downgrade() -> None:
     op.drop_table('users')
     op.drop_table('areas')
 
-    # Drop enums
-    op.execute("DROP TYPE IF EXISTS notification_type")
-    op.execute("DROP TYPE IF EXISTS complaint_status")
-    op.execute("DROP TYPE IF EXISTS complaint_severity")
-    op.execute("DROP TYPE IF EXISTS complaint_type")
-    op.execute("DROP TYPE IF EXISTS fulfilment_method")
-    op.execute("DROP TYPE IF EXISTS order_status")
-    op.execute("DROP TYPE IF EXISTS food_drop_status")
-    op.execute("DROP TYPE IF EXISTS offer_kind")
-    op.execute("DROP TYPE IF EXISTS offer_status")
-    op.execute("DROP TYPE IF EXISTS fulfilment_type")
-    op.execute("DROP TYPE IF EXISTS cluster_status")
-    op.execute("DROP TYPE IF EXISTS craving_status")
-    op.execute("DROP TYPE IF EXISTS dish_diet")
-    op.execute("DROP TYPE IF EXISTS seller_verification_status")
-    op.execute("DROP TYPE IF EXISTS user_role")
-
-    # Drop extension
-    op.execute('DROP EXTENSION IF EXISTS vector')
+    # Drop tables (types are expected to exist independently)
+    op.drop_table('forecasts')
+    op.drop_table('notifications')
+    op.drop_table('complaints')
+    op.drop_table('reviews')
+    op.drop_table('order_events')
+    op.drop_table('orders')
+    op.drop_table('food_drops')
+    op.drop_table('listings')
+    op.drop_table('offers')
+    op.drop_table('cluster_members')
+    op.drop_table('clusters')
+    op.drop_table('cravings')
+    op.drop_table('dishes')
+    op.drop_table('seller_documents')
+    op.drop_table('sellers')
+    op.drop_table('users')
+    op.drop_table('areas')
